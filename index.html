@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trip handoff prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a working product prototype for a panel of product builders; plain, exact, honest about being synthetic.
+   IDEA: an expense inbox watched over one week, with reports filling, waiting and closing as data arrives.
+   PICTURE: the week slider driving the report lanes, so you see the hotel charge land late.
+   COLOUR and TYPE: the teardown deck's purple and ink; green, amber, red, grey for outcomes; Space Grotesk and Inter.
+   LAYOUT: title and honest label, a four-step start, a sticky time bar, scoreboard, lanes beside the detail panel, then questions, edge cases, thresholds, logic. */
+:root{color-scheme:light dark;--bg:light-dark(#F7F5FA,#15101F);--card:light-dark(#FFFFFF,#201831);--ink:light-dark(#1E1433,#EEE9F7);--mute:light-dark(#5E5573,#B9AFCC);--line:light-dark(#E4DAF2,#3A2F50);--accent:light-dark(#6022A6,#C9A9FF);--on:light-dark(#FFFFFF,#15101F);--soft:light-dark(#EDE7F6,#2C2240);--ok:light-dark(#1F6B3A,#7FD49B);--okb:light-dark(#E3F1E8,#1D3A28);--ask:light-dark(#7A4B00,#F2C14E);--askb:light-dark(#FFF1CC,#3D3015);--bad:light-dark(#A12E1B,#FF9A85);--badb:light-dark(#FBE3DD,#43201A);--miss:light-dark(#5E5573,#B9AFCC);--missb:light-dark(#EFEDF3,#2A2535)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;line-height:1.1;text-wrap:balance;margin:0}
+h1{font-size:clamp(30px,4.4vw,48px)}h2{font-size:22px;margin-bottom:10px}h3{font-size:17px}
+.band{padding:clamp(16px,2.6vw,32px) max(4vw,16px);max-width:1280px;margin:0 auto}
+button,select,input{font:inherit;color:inherit}
+button{font-weight:600;font-size:15px;min-height:44px;border-radius:10px;border:2px solid var(--line);background:var(--card);padding:0 14px;cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.chip{display:inline-block;font-size:12.5px;font-weight:600;border-radius:999px;padding:3px 9px;white-space:nowrap}
+.right{background:var(--okb);color:var(--ok)}.asked{background:var(--askb);color:var(--ask)}.wrong,.late{background:var(--badb);color:var(--bad)}.missed,.nyet{background:var(--missb);color:var(--miss)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top .kick{color:var(--accent);font-weight:600;font-size:14px;margin:0 0 6px}
+.top p{margin:8px 0 0;color:var(--mute);max-width:72ch}
+.labels{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.labels span{font-size:13.5px;font-weight:600;border-radius:8px;padding:5px 10px;background:var(--askb);color:var(--ask)}
+.labels span+span{background:var(--soft);color:var(--mute)}
+.books{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;font-size:14px}
+.books span{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:5px 10px}.books b{color:var(--accent)}
+</style>
+<header class="band top">
+<p class="kick">Prototype · built for an SAP Concur teardown</p>
+<h1>Trip handoff prototype</h1>
+<p>One traveler from Bengaluru: Mumbai 14–17 Dec, then Pune 17–18 Dec. Three bookings made on different days, then 12 card charges and 6 receipts (18 input records) arrive over one week. Watch how two approaches turn them into reports.</p>
+<div class="labels"><span>Synthetic data: shows how the logic works, not real accuracy.</span><span>Not an SAP product. The baseline is my model of Expense Assistant By Trip, not SAP’s code; the Automation Agent is not modelled.</span></div>
+<div class="books" id="books"></div>
+</header>
+
+<style>
+.steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.step{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+.step b{color:var(--accent);font-family:"Space Grotesk",sans-serif}
+.step p{margin:0;font-size:14px;color:var(--mute)}
+.step button{margin-top:auto;align-self:flex-start}
+@media(max-width:900px){.steps{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.steps{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band" style="padding-top:0" aria-label="Start here">
+<h2>Start here: two minutes</h2>
+<div class="steps">
+<div class="step"><b>1 · Play the week</b><p>The Mumbai hotel charge posts on 19 Dec, after the built-in report was submitted.</p><button id="s1">Play from 13 Dec</button></div>
+<div class="step"><b>2 · Switch approach</b><p>The proposed approach waits for that charge instead of closing the trip early.</p><button id="s2">Show the proposed approach</button></div>
+<div class="step"><b>3 · Answer the questions</b><p>Three expenses it is unsure about, plus a hotel that was never charged.</p><button id="s3">Go to questions</button></div>
+<div class="step"><b>4 · Add the café receipt</b><p>The card says Mumbai, the receipt says Pune. See what it does.</p><button id="s4">Add the receipt</button></div>
+</div>
+</section>
+
+<style>
+.bar{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(6px);border-bottom:1px solid var(--line)}
+.bar .band{padding-block:10px;display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center}
+.now{font-family:"Space Grotesk",sans-serif;font-weight:700;font-size:20px;min-width:150px}
+.slide{flex:1 1 280px;display:flex;flex-direction:column}
+.slide input{width:100%;accent-color:var(--accent);min-height:28px}
+.ticks{display:flex;justify-content:space-between;font-size:11.5px;color:var(--mute)}
+.seg{display:inline-flex;background:var(--soft);border-radius:12px;padding:4px;gap:4px}
+.seg button{border:0;background:transparent;min-height:40px}
+.seg button[aria-pressed=true]{background:var(--accent);color:var(--on)}
+@media(max-width:700px){.bar{position:static}}
+</style>
+<div class="bar"><div class="band">
+<button id="play" aria-label="Play the week">Play</button>
+<div class="now" id="now"></div>
+<div class="slide"><input type="range" id="t" min="0" max="192" step="1" aria-label="Time in the week"><div class="ticks" id="ticks"></div></div>
+<div class="seg" role="group" aria-label="Approach"><button id="mBi" aria-pressed="true">Date-based baseline</button><button id="mTc" aria-pressed="false">Proposed</button></div>
+<button id="reset">Reset</button>
+</div></div>
+
+<style>
+table{width:100%;border-collapse:collapse;background:var(--card);border-radius:12px;overflow:hidden;font-size:14.5px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--mute);font-weight:600}
+td.n{text-align:right;font-family:"Space Grotesk",sans-serif;font-weight:700;font-size:20px;white-space:nowrap}
+tr.cur td{background:var(--soft)}
+.scroll{overflow-x:auto}
+.note{color:var(--mute);font-size:13.5px;margin:6px 0 0}
+</style>
+<section class="band" aria-label="Scoreboard">
+<div class="scroll"><table><thead><tr><th>Approach, at the time shown</th><th style="text-align:right">Right</th><th style="text-align:right">Asked</th><th style="text-align:right">Wrong</th><th style="text-align:right">Missed</th><th style="text-align:right">Late</th><th style="text-align:right">Reports</th></tr></thead><tbody id="score"></tbody></table></div>
+<p class="note">Counts are input records: each card charge and each receipt counts once, against the trip it really belongs to. Records that have not arrived yet are not counted.</p>
+</section>
+
+<style>
+.main{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:16px;align-items:start}
+@media(max-width:900px){.main{grid-template-columns:minmax(0,1fr)}}
+.lane{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin-bottom:10px}
+.lane.dim{background:transparent;border-style:dashed}
+.lh{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:baseline;justify-content:space-between;margin-bottom:6px}
+.lh small{color:var(--mute)}
+.st{font-size:12.5px;font-weight:600;border-radius:8px;padding:3px 8px;background:var(--soft);color:var(--accent)}
+.st.w{background:var(--askb);color:var(--ask)}.st.ok{background:var(--okb);color:var(--ok)}.st.bad{background:var(--badb);color:var(--bad)}
+.row{display:grid;grid-template-columns:92px minmax(0,1fr) auto auto;gap:8px;align-items:center;width:100%;text-align:left;border:1px solid transparent;border-radius:10px;background:transparent;padding:6px 8px;min-height:44px;font-weight:400;font-size:14px}
+.row:hover{background:var(--soft)}.row[aria-current=true]{border-color:var(--accent);background:var(--soft)}
+.row .tm{color:var(--mute);font-size:12.5px;white-space:nowrap}.row .amt{font-weight:600;white-space:nowrap}
+.row .sub{display:block;color:var(--mute);font-size:12.5px}
+.src{font-size:11px;font-weight:600;color:var(--mute);border:1px solid var(--line);border-radius:6px;padding:0 5px;margin-right:4px}
+.empty{color:var(--mute);font-size:13.5px;margin:2px 8px}
+@media(max-width:520px){.row{grid-template-columns:minmax(0,1fr) auto}.row .tm{grid-column:1/-1}.row .chip{justify-self:start}}
+</style>
+<section class="band" style="padding-top:0">
+<div class="main">
+<div><h2 id="laneTitle">Reports</h2><div id="lanes"></div></div>
+
+<style>
+.side{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;position:sticky;top:86px}
+@media(max-width:900px){.side{position:static}}
+.side dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 12px;margin:8px 0;font-size:14px}.side dt{color:var(--mute)}.side dd{margin:0}
+.why{background:var(--soft);border-radius:10px;padding:8px 10px;margin:8px 0;font-size:14px}
+.why b{display:block;font-size:12.5px;color:var(--mute)}
+.sc{width:100%;font-size:13px;margin:6px 0}.sc td,.sc th{padding:4px 6px}
+form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}
+label{font-size:12.5px;color:var(--mute);display:flex;flex-direction:column;gap:3px}
+select,input[type=time],input[type=number],input[type=text]{font-size:16px;min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:0 10px}
+form .full{grid-column:1/-1}
+.btns{display:flex;flex-wrap:wrap;gap:8px;grid-column:1/-1}
+.primary{background:var(--accent);color:var(--on);border-color:var(--accent)}
+.err{color:var(--bad);font-size:13px;grid-column:1/-1;margin:0}
+details.add{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}
+summary{font-weight:600;cursor:pointer;min-height:32px}
+</style>
+<aside class="side" id="side" aria-live="polite"></aside>
+</div>
+</section>
+
+<style>
+.qs{display:grid;gap:10px}
+.q{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 14px;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between}
+.q p{margin:0;max-width:62ch}
+.q .opts{display:flex;flex-wrap:wrap;gap:6px}
+.q .opts button[aria-pressed=true]{background:var(--accent);color:var(--on);border-color:var(--accent)}
+</style>
+<section class="band" id="qband" style="padding-top:0">
+<h2>Questions for the traveler</h2>
+<div class="qs" id="qs"></div>
+<p class="note" id="qnote"></p>
+</section>
+
+<section class="band" style="padding-top:0">
+<h2>The six edge cases, scored</h2>
+<div class="scroll"><table><thead><tr><th>Edge case</th><th>The handoff must</th><th>Baseline</th><th>Proposed</th></tr></thead><tbody id="edges"></tbody></table></div>
+<p class="note">Pass: every expense in the case is on the right trip. Ask: it asked instead of guessing. Waiting: an expected charge has not arrived yet. Fail: wrong, missed or late.</p>
+</section>
+
+<style>
+.th{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 16px}
+.th label{font-size:14px;color:var(--ink)}.th input{accent-color:var(--accent);min-height:28px}
+.th output{font-family:"Space Grotesk",sans-serif;font-weight:700}
+@media(max-width:600px){.th{grid-template-columns:minmax(0,1fr)}}
+details.logic{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 16px;margin-top:14px}
+details.logic ul{margin:8px 0 0;padding-left:20px}
+</style>
+<section class="band" style="padding-top:0">
+<h2>Move the thresholds</h2>
+<div class="th">
+<label>Link automatically at a relevance score of <output id="oA"></output><input type="range" id="thA" min="0.5" max="0.95" step="0.05"></label>
+<label>Ask the traveler from a relevance score of <output id="oB"></output><input type="range" id="thB" min="0.2" max="0.7" step="0.05"></label>
+</div>
+<p class="note" id="thnote"></p>
+<details class="logic"><summary>The logic, in full</summary><ul id="logic"></ul></details>
+<p class="note">Built by Aashrav Shah for an interview teardown, December 2026. Synthetic data; no real expenses, people or SAP systems.</p>
+</section>
+
+<script>
+// Trip handoff prototype: synthetic data, shows how the logic works, not real accuracy.
+// Times are local (IST) clock times stored as UTC numbers.
+const H = (d, h = 0, m = 0) => Date.UTC(2026, 11, d, h, m);
+const HR = 3600e3;
+const HOME = "Bengaluru";
+const CITIES = ["Bengaluru", "Mumbai", "Pune", "Online"];
+const CATS = ["meal", "taxi", "airport cab", "hotel", "software", "shopping"];
+const TRAVEL_CATS = ["meal", "taxi", "airport cab", "hotel"];
+const WEEK_START = H(13, 18), WEEK_END = H(21, 18);
+
+const BOOKINGS = [
+  { id: "B1", bookedOn: "1 Dec", what: "Flight Bengaluru → Mumbai, 14 Dec 06:00", pay: "company", flight: { from: "Bengaluru", to: "Mumbai", dep: H(14, 6), arr: H(14, 7, 45) } },
+  { id: "B2", bookedOn: "4 Dec", what: "Hotel, Mumbai, 14–17 Dec", city: "Mumbai", start: H(14, 14), end: H(17, 12), pay: "hotel" },
+  { id: "B3", bookedOn: "9 Dec", what: "Hotel, Pune, 17–18 Dec + flight home 18 Dec 19:00", city: "Pune", start: H(17, 14), end: H(18, 12), pay: "hotel", flight: { from: "Pune", to: "Bengaluru", dep: H(18, 19), arr: H(18, 20, 40) } },
+];
+// Built-in today: one booking session is one trip, dated by its bookings (dates only).
+const CTRIPS = [
+  { id: "T1", label: "Trip 1 · Mumbai flight", sd: 14, ed: 14, j: "Mumbai" },
+  { id: "T2", label: "Trip 2 · Mumbai hotel", sd: 14, ed: 17, j: "Mumbai" },
+  { id: "T3", label: "Trip 3 · Pune hotel + flight home", sd: 17, ed: 18, j: "Pune" },
+];
+const SUBMIT_BI = H(19, 10); // built-in: nothing says a charge is still coming, so the traveler submits on getting home
+// Trip context: one segment per city stay, with times.
+// Trip context: one stay per hotel booking, inferred from the bookings and their times.
+function inferSegments(bookings) {
+  const hotels = bookings.filter((b) => b.city && b.start).sort((a, b) => a.start - b.start);
+  const flights = bookings.filter((b) => b.flight).map((b) => b.flight);
+  const out = flights.filter((f) => f.from === HOME).sort((a, b) => a.dep - b.dep)[0];
+  const home = flights.filter((f) => f.to === HOME).sort((a, b) => b.dep - a.dep)[0];
+  return hotels.map((b, i) => {
+    const first = i === 0, last = i === hotels.length - 1;
+    const d = new Date(b.start);
+    return { j: b.city, city: b.city, booking: b.id,
+      start: first && out ? out.dep : Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()),
+      end: last && home ? home.dep : b.end,
+      depart: first && out ? out.dep : undefined, arriveHome: last && home ? home.arr : undefined };
+  });
+}
+const SEGS = inferSegments(BOOKINGS);
+const WAIT = 72 * HR; // how long to wait for an expected hotel charge after checkout
+
+const SEED = [
+  { id: "C1", src: "card", t: H(13, 23, 50), arr: H(14, 0, 5), merchant: "Uber", city: "Bengaluru", cat: "airport cab", amt: 1150, truth: "Mumbai", note: "Airport cab the night before" },
+  { id: "C2", src: "card", t: H(14, 8, 40), arr: H(14, 8, 41), merchant: "Café, Mumbai airport", city: "Mumbai", cat: "meal", amt: 480, truth: "Mumbai" },
+  { id: "C3", src: "card", t: H(14, 13, 10), arr: H(14, 13, 11), merchant: "Restaurant", city: "Mumbai", cat: "meal", amt: 3200, truth: "Mumbai", note: "Client lunch" },
+  { id: "C4", src: "card", t: H(15, 20, 30), arr: H(15, 20, 31), merchant: "Restaurant", city: "Mumbai", cat: "meal", amt: 2100, truth: "Mumbai", note: "Team dinner" },
+  { id: "C5", src: "card", t: H(16, 11), arr: H(16, 11, 1), merchant: "Software subscription", city: "Online", cat: "software", amt: 1999, truth: "none", note: "Monthly subscription" },
+  { id: "C6", src: "card", t: H(16, 19), arr: H(16, 19, 1), merchant: "Uber", city: "Mumbai", cat: "taxi", amt: 650, truth: "Mumbai" },
+  { id: "C7", src: "card", t: H(17, 7), arr: H(19, 18), merchant: "Hotel, Mumbai", city: "Mumbai", cat: "hotel", amt: 21600, truth: "Mumbai", note: "Hotel bill, posts two days late" },
+  { id: "C8", src: "card", t: H(17, 7, 15), arr: H(17, 7, 16), merchant: "Uber intercity", city: "Mumbai", drop: "Pune", cat: "taxi", amt: 3800, truth: "Pune", note: "Cab Mumbai → Pune" },
+  { id: "C9", src: "card", t: H(17, 11, 45), arr: H(17, 11, 46), merchant: "Café chain", city: "Mumbai", cat: "meal", amt: 620, truth: "Pune", note: "Eaten in Pune; card data shows the chain's Mumbai head office" },
+  { id: "C10", src: "card", t: H(17, 21), arr: H(17, 21, 1), merchant: "Restaurant", city: "Pune", cat: "meal", amt: 1800, truth: "Pune" },
+  { id: "C11", src: "card", t: H(18, 17, 20), arr: H(18, 17, 21), merchant: "Uber", city: "Pune", cat: "airport cab", amt: 520, truth: "Pune" },
+  { id: "C12", src: "card", t: H(18, 22, 10), arr: H(18, 22, 11), merchant: "Uber", city: "Bengaluru", cat: "airport cab", amt: 1050, truth: "Pune", note: "Cab home after landing" },
+  { id: "R1", src: "receipt", t: H(14, 7, 50), arr: H(14, 8), merchant: "Taxi, airport to hotel", city: "Mumbai", cat: "taxi", amt: 650, truth: "Mumbai", note: "Paid in cash" },
+  { id: "R2", src: "receipt", t: H(15, 13), arr: H(15, 13, 5), merchant: "Lunch", city: "Mumbai", cat: "meal", amt: 540, truth: "Mumbai", note: "Paid by UPI" },
+  { id: "R3", src: "receipt", t: H(17, 6, 30), arr: H(17, 6, 35), merchant: "Breakfast", city: "Mumbai", cat: "meal", amt: 350, truth: "Mumbai", note: "Paid by UPI" },
+  { id: "R4", src: "receipt", t: H(17, 16), arr: H(17, 16, 5), merchant: "Auto rickshaw", city: "Pune", cat: "taxi", amt: 180, truth: "Pune", note: "Paid by UPI" },
+  { id: "R5", src: "receipt", t: H(16, 21, 30), arr: H(16, 21, 35), merchant: "Bookstore", city: "Mumbai", cat: "shopping", amt: 1400, truth: "none" },
+  { id: "R6", src: "receipt", t: H(17, 7, 5), arr: H(17, 7, 10), merchant: "Hotel, Mumbai", city: "Mumbai", cat: "hotel", amt: 21600, truth: "Mumbai", pair: "C7", tax: true, note: "Hotel tax invoice, emailed at checkout" },
+];
+
+const EDGES = [
+  { n: 1, name: "Arrives out of order", ids: ["C7"], bookings: ["B2", "B3"], must: "Wait for expected charges, then ask." },
+  { n: 2, name: "Move day", ids: ["C8", "C10", "R3", "R4"], must: "Use time and city, not the date alone." },
+  { n: 3, name: "Just outside the trip", ids: ["C1", "C12"], must: "Link to the flight, with lower confidence." },
+  { n: 4, name: "Wrong place in the data", ids: ["C9"], must: "Prefer the receipt; ask when they disagree." },
+  { n: 5, name: "Personal spend inside trip dates", ids: ["C5", "R5"], must: "Never add non-travel spend without asking." },
+  { n: 6, name: "Tax reclaim downstream", ids: ["R6"], must: "Keep each receipt's tax data with the right expense." },
+];
+
+const dayOf = (t) => new Date(t).getUTCDate();
+const norm = (m) => String(m).toLowerCase().replace(/[^a-z0-9]/g, "");
+const sameCharge = (r, c) => r.src === "receipt" && c.src === "card" && r.amt === c.amt && r.cat === c.cat && norm(r.merchant) === norm(c.merchant) && Math.abs(r.t - c.t) <= 48 * HR;
+
+// ---------- Built-in Expense Assistant (By Trip), as modelled ----------
+function builtIn(items, now) {
+  const vis = items.filter((e) => e.arr <= now);
+  const out = {};
+  const merged = {};
+  for (const r of vis.filter((e) => e.src === "receipt")) {
+    const c = vis.find((c) => sameCharge(r, c) && c.city === r.city);
+    if (!c) continue;
+    const both = Math.max(r.arr, c.arr);
+    if (both <= now && (now < SUBMIT_BI || both <= SUBMIT_BI)) merged[r.id] = c.id;
+  }
+  for (const e of vis) {
+    const fits = CTRIPS.filter((tr) => dayOf(e.t) >= tr.sd && dayOf(e.t) <= tr.ed);
+    const tr = fits[0] || null;
+    let o = { id: e.id, trip: tr ? tr.id : null, j: tr ? tr.j : "none", late: false };
+    o.why = !tr ? `No trip covers ${dayOf(e.t)} Dec, so it waits in Available Expenses.` : fits.length > 1 ? `${fits.length} trips cover ${dayOf(e.t)} Dec; ${tr.id} was created first, so it wins.` : `Only ${tr.id} covers ${dayOf(e.t)} Dec.`;
+    if (tr && e.arr > SUBMIT_BI) { o.late = true; o.why += " It arrived after the report was submitted on 19 Dec 10:00, so it needs a second report."; }
+    if (merged[e.id]) { o.mergedInto = merged[e.id]; o.why = `Smart Matching merged it with ${merged[e.id]} (same amount and merchant).`; }
+    out[e.id] = o;
+  }
+  for (const e of vis) {
+    const o = out[e.id];
+    if (o.mergedInto) continue;
+    if (!o.trip) o.outcome = e.truth === "none" ? "right" : "missed";
+    else if (o.late) o.outcome = "late";
+    else if (e.pair && now >= SUBMIT_BI && !merged[e.id]) { o.outcome = "wrong"; o.why += " It was submitted on its own; its card charge had not arrived, so the tax invoice and the charge end up on different reports."; }
+    else o.outcome = o.j === e.truth ? "right" : "wrong";
+  }
+  for (const e of vis) { const o = out[e.id]; if (o.mergedInto) o.outcome = out[o.mergedInto].outcome; }
+  const reports = CTRIPS.map((tr) => ({ id: tr.id, name: tr.label, dates: tr.sd === tr.ed ? `${tr.sd} Dec` : `${tr.sd}–${tr.ed} Dec`, j: tr.j,
+    items: vis.filter((e) => out[e.id].trip === tr.id && !out[e.id].late && !out[e.id].mergedInto).map((e) => e.id),
+    status: now >= SUBMIT_BI ? "Submitted 19 Dec 10:00" : "Open" }));
+  const lateIds = vis.filter((e) => out[e.id].late && !out[e.id].mergedInto).map((e) => e.id);
+  if (lateIds.length) reports.push({ id: "T2b", name: "Second report", dates: "after submit", j: "", items: lateIds, status: "Needed: charge arrived after submit" });
+  const available = vis.filter((e) => !out[e.id].trip && !out[e.id].mergedInto).map((e) => e.id);
+  return { out, reports, available, asks: [], waits: [], reportCount: reports.filter((r) => r.items.length).length };
+}
+
+// ---------- Trip context ----------
+function dateScore(e, s) {
+  if (e.t >= s.start && e.t <= s.end) return 1;
+  const gap = e.t < s.start ? s.start - e.t : e.t - s.end;
+  return gap <= 8 * HR ? 0.7 : gap <= 24 * HR ? 0.3 : 0;
+}
+function cityScore(e, s) {
+  if (e.city === s.city || e.drop === s.city) return 1;
+  if (e.city === HOME && e.cat === "airport cab") {
+    if (s.depart && e.t <= s.depart) return s.depart - e.t <= 3 * HR ? 0.9 : 0.6;
+    if (s.arriveHome && e.t >= s.arriveHome) return e.t - s.arriveHome <= 3 * HR ? 0.9 : 0.6;
+  }
+  return e.city === "Online" ? 0.1 : 0;
+}
+const W = { date: 0.35, city: 0.45, cat: 0.2 }, MARGIN = 0.2;
+function scoreItem(e) {
+  return SEGS.map((s) => { const d = dateScore(e, s), c = cityScore(e, s), k = TRAVEL_CATS.includes(e.cat) ? 1 : 0.1;
+    return { j: s.j, d, c, k, score: +(W.date * d + W.city * c + W.cat * k).toFixed(2) }; }).sort((a, b) => b.score - a.score);
+}
+function tripContext(items, now, answers = {}, th = { auto: 0.75, ask: 0.45 }, submitted = {}) {
+  const vis = items.filter((e) => e.arr <= now);
+  const out = {};
+  const hotelBookings = BOOKINGS.filter((b) => b.pay === "hotel");
+  // a receipt and a card charge for the same thing merge, whatever order they arrive in
+  const merged = {};
+  for (const r of vis.filter((e) => e.src === "receipt")) { const c = vis.find((c) => sameCharge(r, c)); if (c) merged[r.id] = c.id; }
+  for (const e of vis) {
+    if (merged[e.id]) continue;
+    const b = e.cat === "hotel" && hotelBookings.find((b) => b.city === e.city && e.t >= b.start - 24 * HR && e.t <= b.end + 24 * HR);
+    if (b && e.src === "card") { out[e.id] = { id: e.id, j: SEGS.find((s) => s.city === b.city).j, decision: "linked", score: 1, why: `Matches hotel booking ${b.id}.` }; continue; }
+    if (b && e.src === "receipt" && answers["miss-" + b.id] === "paid") { out[e.id] = { id: e.id, j: SEGS.find((s) => s.city === b.city).j, decision: "linked", score: 1, why: `Hotel receipt for booking ${b.id}, which you said was paid another way.` }; continue; }
+    if (b && e.src === "receipt") { out[e.id] = { id: e.id, j: SEGS.find((s) => s.city === b.city).j, decision: "held", score: 1, why: `A hotel receipt for booking ${b.id}. Held on the trip until its card charge arrives, so the tax details stay with the right expense.` }; continue; }
+    const sc = scoreItem(e), [best, next] = sc, margin = +(best.score - next.score).toFixed(2);
+    // card and receipt disagree on place: ask
+    const twin = vis.find((x) => x.id !== e.id && x.src !== e.src && x.amt === e.amt && x.cat === e.cat && Math.abs(x.t - e.t) <= 6 * HR && x.city !== e.city);
+    const why = `Relevance: ${best.j} ${best.score.toFixed(2)} vs ${next.j} ${next.score.toFixed(2)}`;
+    let o = { id: e.id, j: best.j, score: best.score, margin, scores: sc, why };
+    if (twin && e.src === "card") { o.decision = "ask"; o.why = `The card says ${e.city}, the receipt says ${twin.city}. The receipt is usually right about place, but ask.`; }
+    else if (!TRAVEL_CATS.includes(e.cat) && best.score >= th.ask) { o.decision = "ask"; o.why += ": not a usual trip expense, so ask before adding it."; }
+    else if (best.score >= th.auto && margin >= MARGIN) { o.decision = "linked"; o.why += ": sure enough to link."; }
+    else if (best.score >= th.ask) { o.decision = "ask"; o.why += margin < MARGIN ? ": too close to call, so ask." : ": not sure enough, so ask."; }
+    else { o.decision = "left out"; o.j = "none"; o.why += ": unlikely to be trip spend, so it stays in Available Expenses."; }
+    out[e.id] = o;
+  }
+  for (const [r, c] of Object.entries(merged)) { const base = out[c]; out[r] = { id: r, j: base.j, decision: "merged", mergedInto: c, why: `Matched to its card charge ${c}; the tax details stay with it.` }; base.withReceipt = r; }
+  // answers
+  for (const o of Object.values(out)) if (o.decision === "ask" && answers[o.id]) { o.decision = "answered"; o.j = answers[o.id]; o.why = "You answered: " + (o.j === "none" ? "not a trip expense." : o.j + " trip."); }
+  for (const [r, c] of Object.entries(merged)) out[r].j = out[c].j;
+  // outcomes
+  for (const e of vis) {
+    const o = out[e.id];
+    if (o.decision === "ask") o.outcome = "asked";
+    else if (o.j === "none") o.outcome = e.truth === "none" ? "right" : "missed";
+    else o.outcome = o.j === e.truth ? "right" : "wrong";
+  }
+  for (const e of vis) { const o = out[e.id]; const at = submitted[o.j]; if (at !== undefined && e.arr > at && o.outcome !== "asked") { o.outcome = "late"; o.late = true; o.why += " It arrived after you submitted this trip, so it needs a second report."; } }
+  for (const e of vis) { const o = out[e.id]; if (o.mergedInto) o.outcome = out[o.mergedInto].outcome; }
+  // expected hotel charges: wait, then ask
+  const waits = [], missing = [];
+  for (const b of hotelBookings) {
+    const has = vis.some((e) => e.src === "card" && e.cat === "hotel" && e.city === b.city);
+    if (has || now < b.end) continue;
+    const a = answers["miss-" + b.id];
+    const receipt = vis.some((e) => e.src === "receipt" && e.cat === "hotel" && e.city === b.city);
+    if (now < b.end + WAIT) waits.push({ booking: b.id, city: b.city, until: b.end + WAIT });
+    else if (a === "paid" && !receipt) waits.push({ booking: b.id, city: b.city, needsReceipt: true });
+    else missing.push({ id: "miss-" + b.id, booking: b.id, city: b.city, answered: !!a });
+  }
+  const asks = vis.filter((e) => out[e.id].decision === "ask").map((e) => ({ id: e.id, j: out[e.id].j }))
+    .concat(missing.filter((m) => !m.answered).map((m) => ({ id: m.id, j: m.city, missing: m })));
+  const reports = SEGS.map((s) => {
+    const ids = vis.filter((e) => out[e.id].j === s.j && !out[e.id].mergedInto && out[e.id].decision !== "ask").map((e) => e.id);
+    const w = waits.find((x) => x.city === s.city), q = asks.filter((a) => a.j === s.j).length;
+    let status;
+    if (submitted[s.j] !== undefined && now >= submitted[s.j]) status = "Submitted";
+    else if (now < s.end) status = "Collecting";
+    else if (w && w.needsReceipt) status = "Waiting for the hotel receipt";
+    else if (w) status = "Waiting for the hotel charge";
+    else if (q) status = `${q} question${q > 1 ? "s" : ""} open`;
+    else status = "Ready to submit";
+    return { id: s.j, name: `${s.j} trip`, dates: s.j === "Mumbai" ? "14 Dec 06:00 – 17 Dec 12:00" : "17 Dec – 18 Dec 19:00", j: s.j, items: ids, status, wait: w };
+  });
+  const available = vis.filter((e) => out[e.id].j === "none" && out[e.id].decision !== "ask").map((e) => e.id);
+  const askIds = asks.filter((a) => !a.missing).map((a) => a.id);
+  return { out, reports, available, askIds, asks, waits, missing, reportCount: reports.filter((r) => r.items.length).length };
+}
+
+function counts(res) {
+  const c = { right: 0, asked: 0, wrong: 0, missed: 0, late: 0 };
+  for (const o of Object.values(res.out)) c[o.outcome]++;
+  return c;
+}
+function edgeStatus(items, res, kind, now) {
+  return EDGES.map((x) => {
+    const os = x.ids.map((id) => res.out[id]).filter(Boolean);
+    let st = os.length ? "pass" : "not yet";
+    if (os.some((o) => o.outcome === "asked")) st = "ask";
+    if (os.some((o) => ["wrong", "missed", "late"].includes(o.outcome))) st = "fail";
+    if (kind === "tc" && x.bookings) {
+      if (res.waits.some((w) => x.bookings.includes(w.booking)) && (st === "pass" || st === "not yet")) st = "waiting";
+      if (res.missing.some((m) => x.bookings.includes(m.booking) && !m.answered) && st !== "fail") st = "ask";
+    }
+    if (x.n === 6 && kind === "bi" && now < SUBMIT_BI && st === "pass") st = "not yet";
+    return { ...x, st };
+  });
+}
+
+if (typeof module !== "undefined") module.exports = { H, SEED, BOOKINGS, CTRIPS, SEGS, EDGES, WEEK_START, WEEK_END, SUBMIT_BI, builtIn, tripContext, counts, edgeStatus, scoreItem };
+
+</script>
+<script>
+{
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const inr = (n) => "₹" + Number(n).toLocaleString("en-IN");
+const two = (n) => String(n).padStart(2, "0");
+const when = (t) => { const d = new Date(t); return `${d.getUTCDate()} Dec ${two(d.getUTCHours())}:${two(d.getUTCMinutes())}`; };
+const clone = (x) => JSON.parse(JSON.stringify(x));
+const S = { items: clone(SEED), now: WEEK_END, mode: "bi", answers: {}, th: { auto: 0.75, ask: 0.45 }, sel: null, timer: null, n: 0, sub: {} };
+const OUT = { right: "Right trip", asked: "Asks you", wrong: "Wrong trip", missed: "Missed", late: "Late: 2nd report" };
+const nameJ = (j) => j === "none" ? "Not a trip expense" : j + " trip";
+
+$("books").innerHTML = BOOKINGS.map((b) => `<span><b>${b.id}</b> booked ${esc(b.bookedOn)}: ${esc(b.what)}</span>`).join("");
+$("ticks").innerHTML = [13,14,15,16,17,18,19,20,21].map((d) => `<span>${d}</span>`).join("");
+$("thA").value = S.th.auto; $("thB").value = S.th.ask;
+
+function compute() {
+  return { bi: builtIn(S.items, S.now), tc: tripContext(S.items, S.now, S.answers, S.th, S.sub) };
+}
+const item = (id) => S.items.find((e) => e.id === id);
+
+function rowHtml(e, o) {
+  const label = e.note ? `${esc(e.merchant)}<span class="sub">${esc(e.note)}</span>` : esc(e.merchant);
+  const extra = o && o.withReceipt ? `<span class="sub">+ ${esc(o.withReceipt)} receipt matched${item(o.withReceipt).tax ? ", tax details kept" : ""}</span>` : "";
+  const lbl = !o ? "" : o.decision === "held" ? "Held for its charge" : (o.outcome === "right" && o.j === "none") ? "Rightly left out" : OUT[o.outcome];
+  const chip = o ? `<span class="chip ${o.outcome}">${lbl}</span>` : "";
+  return `<button class="row" data-id="${esc(e.id)}" aria-current="${S.sel === e.id}"><span class="tm">${when(e.t)}</span><span><span class="src">${e.src === "card" ? "Card" : "Receipt"}</span>${esc(e.id)} ${label}${extra}</span><span class="amt">${inr(e.amt)}</span>${chip}</button>`;
+}
+
+function drawLanes(R) {
+  const res = S.mode === "bi" ? R.bi : R.tc;
+  let h = "";
+  for (const r of res.reports) {
+    let cls = "st";
+    if (/Waiting|question/.test(r.status)) cls += " w"; else if (/Ready|Submitted/.test(r.status)) cls += " ok"; else if (/Needed/.test(r.status)) cls += " bad";
+    const byT = (ids) => ids.slice().sort((x, y) => item(x).t - item(y).t);
+    const rows = byT(r.items).map((id) => rowHtml(item(id), res.out[id])).join("");
+    const wait = !r.wait ? "" : r.wait.needsReceipt ? `<p class="empty">You said the ${esc(r.wait.city)} hotel was paid another way. Add its receipt with “Add an expense or receipt” to close the trip.</p>` : `<p class="empty">Expecting the ${esc(r.wait.city)} hotel charge (booking ${esc(r.wait.booking)}). Will ask if it has not arrived by ${when(r.wait.until)}.</p>`;
+    const st = r.status === "Submitted" && S.sub[r.j] !== undefined ? `Submitted ${when(S.sub[r.j])}` : r.status;
+    const sb = S.mode === "tc" && r.status === "Ready to submit" ? `<button class="primary" data-submit="${esc(r.j)}">Submit ${esc(r.name)}</button>` : "";
+    h += `<div class="lane"><div class="lh"><h3>${esc(r.name)} <small>${esc(r.dates)}</small></h3><span class="${cls}">${esc(st)}</span></div>${wait}${rows || `<p class="empty">Nothing yet.</p>`}${sb}</div>`;
+  }
+  if (S.mode === "tc") {
+    const asks = res.askIds.map((id) => rowHtml(item(id), res.out[id])).join("");
+    h += `<div class="lane"><div class="lh"><h3>Waiting for your answer</h3><span class="st w">${res.askIds.length} open</span></div>${asks || `<p class="empty">No questions on expenses.</p>`}</div>`;
+  }
+  const av = res.available.slice().sort((x, y) => item(x).t - item(y).t).map((id) => rowHtml(item(id), res.out[id])).join("");
+  h += `<div class="lane"><div class="lh"><h3>Available Expenses <small>not on any report</small></h3></div>${av || `<p class="empty">Empty.</p>`}</div>`;
+  const tr = S.items.filter((e) => e.t <= S.now && e.arr > S.now);
+  h += `<div class="lane dim"><div class="lh"><h3>Spent but not arrived yet</h3></div>${tr.map((e) => `<p class="empty">${esc(e.id)} ${esc(e.merchant)} ${inr(e.amt)}, spent ${when(e.t)}, arrives ${when(e.arr)}</p>`).join("") || `<p class="empty">Nothing in transit.</p>`}</div>`;
+  $("lanes").innerHTML = h;
+  $("laneTitle").textContent = S.mode === "bi" ? "Baseline reports: one trip per booking session" : "Proposed reports: one trip per city stay, inferred from bookings";
+}
+
+function drawScore(R) {
+  const rows = [["bi", "Illustrative date-based baseline (models By Trip)", R.bi], ["tc", "Proposed contextual reconciliation", R.tc]];
+  $("score").innerHTML = rows.map(([k, n, r]) => { const c = counts(r); return `<tr class="${S.mode === k ? "cur" : ""}"><td>${n}</td><td class="n" style="color:var(--ok)">${c.right}</td><td class="n" style="color:var(--ask)">${c.asked}</td><td class="n" style="color:var(--bad)">${c.wrong}</td><td class="n" style="color:var(--miss)">${c.missed}</td><td class="n" style="color:var(--bad)">${c.late}</td><td class="n">${r.reportCount}</td></tr>`; }).join("");
+}
+
+function drawSide(R) {
+  const e = S.sel && item(S.sel);
+  if (!e) { $("side").innerHTML = `<h2>Why it went there</h2><p class="note">Click any expense to see how each approach decided, and to change it.</p>${addForm()}`; return; }
+  const a = R.bi.out[e.id], b = R.tc.out[e.id];
+  const arrived = e.arr <= S.now;
+  let sc = "";
+  if (b && b.scores) sc = `<table class="sc"><thead><tr><th>Stay</th><th>Date</th><th>City</th><th>Type</th><th>Relevance</th></tr></thead><tbody>${b.scores.map((s) => `<tr><td>${s.j}</td><td>${s.d}</td><td>${s.c}</td><td>${s.k}</td><td><b>${s.score.toFixed(2)}</b></td></tr>`).join("")}</tbody></table>`;
+  const opt = (arr, v) => arr.map((x) => `<option ${x === v ? "selected" : ""}>${x}</option>`).join("");
+  const d = new Date(e.t);
+  const isSeed = SEED.some((x) => x.id === e.id);
+  $("side").innerHTML = `<h2>${esc(e.id)} · ${esc(e.merchant)}</h2>
+  <dl><dt>Spent</dt><dd>${when(e.t)}, ${esc(e.city)}${e.drop ? " → " + esc(e.drop) : ""}</dd><dt>Arrives</dt><dd>${when(e.arr)}${arrived ? "" : " (not yet)"}</dd><dt>Type</dt><dd>${esc(e.src === "card" ? "Card charge" : "Receipt")}, ${esc(e.cat)}, ${inr(e.amt)}</dd><dt>Belongs to</dt><dd>${esc(nameJ(e.truth))}</dd></dl>
+  ${!arrived ? `<p class="note">Not arrived at the time shown. Move the slider past ${when(e.arr)}.</p>` : `
+  <div class="why"><b>Date-based baseline</b>${a ? `<span class="chip ${a.outcome}">${OUT[a.outcome]}</span> ${esc(a.why)}` : ""}</div>
+  <div class="why"><b>Proposed contextual reconciliation</b>${b ? `<span class="chip ${b.outcome}">${b.decision === "held" ? "Held for its charge" : OUT[b.outcome]}</span> ${esc(b.why)}` : ""}${sc}</div>`}
+  <form id="edit" novalidate>
+  <label>Day<select name="day">${opt([13,14,15,16,17,18,19,20,21].map(String), String(d.getUTCDate()))}</select></label>
+  <label>Time<input type="time" name="time" value="${two(d.getUTCHours())}:${two(d.getUTCMinutes())}"></label>
+  <label>City on the data<select name="city">${opt(CITIES, e.city)}</select></label>
+  <label>Category<select name="cat">${opt(CATS, e.cat)}</select></label>
+  <label>Amount (₹)<input type="number" name="amt" min="1" step="1" value="${e.amt}"></label>
+  <label>Really belongs to<select name="truth">${["Mumbai","Pune","none"].map((x) => `<option value="${x}" ${x === e.truth ? "selected" : ""}>${nameJ(x)}</option>`).join("")}</select></label>
+  <p class="err" id="editErr"></p>
+  <div class="btns"><button class="primary" type="submit">Apply change</button>${isSeed ? `<button type="button" id="restore">Restore original</button>` : `<button type="button" id="remove">Remove</button>`}<button type="button" id="close">Close</button></div>
+  </form>${addForm()}`;
+}
+function addForm() {
+  return `<details class="add"><summary>Add an expense or receipt</summary><form id="add" novalidate>
+  <label>Kind<select name="src"><option value="card">Card charge</option><option value="receipt">Receipt</option></select></label>
+  <label>Merchant<input type="text" name="merchant" maxlength="40" placeholder="e.g. Taxi"></label>
+  <label>Day<select name="day">${[13,14,15,16,17,18,19,20,21].map((x) => `<option ${x === 17 ? "selected" : ""}>${x}</option>`).join("")}</select></label>
+  <label>Time<input type="time" name="time" value="12:00"></label>
+  <label>City on the data<select name="city">${CITIES.map((c) => `<option ${c === "Pune" ? "selected" : ""}>${c}</option>`).join("")}</select></label>
+  <label>Category<select name="cat">${CATS.map((c) => `<option>${c}</option>`).join("")}</select></label>
+  <label>Amount (₹)<input type="number" name="amt" min="1" step="1" value="500"></label>
+  <label>Really belongs to<select name="truth"><option value="Mumbai">Mumbai trip</option><option value="Pune" selected>Pune trip</option><option value="none">Not a trip expense</option></select></label>
+  <p class="err" id="addErr"></p>
+  <div class="btns"><button class="primary" type="submit">Add at the time shown</button></div></form></details>`;
+}
+
+function drawQs(R) {
+  $("qband").hidden = false;
+  if (S.mode === "bi") { $("qs").innerHTML = ""; $("qnote").textContent = "The date-based baseline asks nothing. Switch to the proposed approach to see its questions."; return; }
+  const asks = R.tc.out ? Object.values(R.tc.out).filter((o) => o.decision === "ask" || o.decision === "answered") : [];
+  const opt = (id, v, l) => `<button data-q="${esc(id)}" data-v="${v}" aria-pressed="${S.answers[id] === v}">${l}</button>`;
+  let h = asks.map((o) => { const e = item(o.id); return `<div class="q"><p><b>${esc(e.id)}</b> ${esc(e.note || e.merchant)}, ${when(e.t)}, ${inr(e.amt)}. Which trip is it part of?</p><div class="opts">${opt(o.id, "Mumbai", "Mumbai")}${opt(o.id, "Pune", "Pune")}${opt(o.id, "none", "Not a trip")}</div></div>`; }).join("");
+  const miss = R.tc.missing;
+  h += miss.map((m) => `<div class="q"><p><b>Missing</b> The ${esc(m.city)} hotel (booking ${esc(m.booking)}) was booked, but no hotel charge has arrived three days after checkout. Paid another way?</p><div class="opts">${opt(m.id, "cancelled", "Cancelled or company-paid")}${opt(m.id, "paid", "Paid another way: I’ll add the receipt")}</div></div>`).join("");
+  const waits = R.tc.waits.map((w) => w.needsReceipt ? `<div class="q"><p><b>Waiting</b> for the ${esc(w.city)} hotel receipt, since you said it was paid another way.</p>${opt("miss-" + w.booking, "paid", "Undo")}</div>` : `<div class="q"><p><b>Waiting</b> for the ${esc(w.city)} hotel charge (booking ${esc(w.booking)}). No question yet; it will ask after ${when(w.until)}.</p></div>`).join("");
+  $("qs").innerHTML = h + waits || `<p class="note">No questions at this point in the week.</p>`;
+  const open = R.tc.asks.length;
+  $("qnote").textContent = open ? `${open} open. Answer them and watch the scoreboard.` : (asks.length ? "All answered." : "");
+}
+
+function drawEdges(R) {
+  const a = edgeStatus(S.items, R.bi, "bi", S.now), b = edgeStatus(S.items, R.tc, "tc", S.now);
+  const lab = { pass: ["right", "Pass"], ask: ["asked", "Asks"], fail: ["wrong", "Fail"], waiting: ["asked", "Waiting"], "not yet": ["nyet", "Not yet"] };
+  $("edges").innerHTML = a.map((x, i) => `<tr><td><b>${x.n} · ${esc(x.name)}</b><div class="note" style="margin:0">${x.ids.join(", ")}${x.bookings ? " · bookings " + x.bookings.join(", ") : ""}</div></td><td>${esc(x.must)}</td><td><span class="chip ${lab[x.st][0]}">${lab[x.st][1]}</span></td><td><span class="chip ${lab[b[i].st][0]}">${lab[b[i].st][1]}</span></td></tr>`).join("");
+}
+
+function drawTh(R) {
+  $("oA").textContent = S.th.auto.toFixed(2); $("oB").textContent = S.th.ask.toFixed(2);
+  const c = counts(R.tc);
+  $("thnote").textContent = `Proposed approach now: ${c.right} right, ${c.asked} asked, ${c.wrong} wrong, ${c.missed} missed. Lower the link line and it asks less but gets more wrong; raise it and it asks more.`;
+}
+
+function draw() {
+  const R = compute();
+  const h = Math.round((S.now - WEEK_START) / 3600e3);
+  $("t").value = h; $("now").textContent = when(S.now);
+  $("mBi").setAttribute("aria-pressed", S.mode === "bi"); $("mTc").setAttribute("aria-pressed", S.mode === "tc");
+  drawScore(R); drawLanes(R); drawSide(R); drawQs(R); drawEdges(R); drawTh(R);
+}
+
+function stop() { clearInterval(S.timer); S.timer = null; $("play").textContent = "Play"; }
+function play(fromStart) {
+  if (S.timer) { stop(); return; }
+  if (fromStart || S.now >= WEEK_END) S.now = WEEK_START;
+  $("play").textContent = "Pause";
+  S.timer = setInterval(() => { S.now = Math.min(WEEK_END, S.now + 2 * 3600e3); draw(); if (S.now >= WEEK_END) stop(); }, 140);
+}
+function readTime(f) {
+  const day = +f.day.value, [hh, mm] = (f.time.value || "").split(":").map(Number);
+  if (!Number.isFinite(hh) || !Number.isFinite(mm)) return null;
+  return H(day, hh, mm);
+}
+
+$("play").addEventListener("click", () => play(false));
+$("s1").addEventListener("click", () => { stop(); S.mode = "bi"; play(true); $("lanes").scrollIntoView({ behavior: "smooth", block: "start" }); });
+$("s2").addEventListener("click", () => { S.mode = "tc"; draw(); $("lanes").scrollIntoView({ behavior: "smooth", block: "start" }); });
+$("s3").addEventListener("click", () => { stop(); S.mode = "tc"; S.now = WEEK_END; draw(); $("qband").scrollIntoView({ behavior: "smooth", block: "start" }); });
+$("s4").addEventListener("click", () => {
+  stop(); S.mode = "tc";
+  if (!S.items.some((e) => e.id === "R7")) S.items.push({ id: "R7", src: "receipt", t: H(17, 11, 45), arr: H(17, 11, 50), merchant: "Café chain", city: "Pune", cat: "meal", amt: 620, truth: "Pune", note: "Receipt photo shows the Pune outlet" });
+  S.sel = "C9"; if (S.now < H(17, 12)) S.now = H(17, 12); draw(); $("side").scrollIntoView({ behavior: "smooth", block: "start" });
+});
+$("t").addEventListener("input", (ev) => { stop(); S.now = WEEK_START + ev.target.value * 3600e3; draw(); });
+$("mBi").addEventListener("click", () => { S.mode = "bi"; draw(); });
+$("mTc").addEventListener("click", () => { S.mode = "tc"; draw(); });
+$("reset").addEventListener("click", () => { stop(); S.items = clone(SEED); S.answers = {}; S.sub = {}; S.sel = null; S.now = WEEK_END; S.mode = "bi"; S.th = { auto: 0.75, ask: 0.45 }; $("thA").value = 0.75; $("thB").value = 0.45; draw(); });
+$("thA").addEventListener("input", (ev) => { S.th.auto = +ev.target.value; if (S.th.ask > S.th.auto) { S.th.ask = S.th.auto; $("thB").value = S.th.ask; } draw(); });
+$("thB").addEventListener("input", (ev) => { S.th.ask = Math.min(+ev.target.value, S.th.auto); ev.target.value = S.th.ask; draw(); });
+$("lanes").addEventListener("click", (ev) => { const sbt = ev.target.closest("[data-submit]"); if (sbt) { S.sub[sbt.dataset.submit] = S.now; draw(); return; } const b = ev.target.closest("[data-id]"); if (!b) return; S.sel = b.dataset.id; draw(); if (innerWidth <= 900) $("side").scrollIntoView({ behavior: "smooth", block: "start" }); });
+$("qs").addEventListener("click", (ev) => { const b = ev.target.closest("[data-q]"); if (!b) return; const k = b.dataset.q; if (S.answers[k] === b.dataset.v) delete S.answers[k]; else S.answers[k] = b.dataset.v; draw(); });
+$("side").addEventListener("click", (ev) => {
+  const id = ev.target.id;
+  if (id === "close") { S.sel = null; draw(); }
+  if (id === "restore") { const i = S.items.findIndex((e) => e.id === S.sel); S.items[i] = clone(SEED.find((e) => e.id === S.sel)); draw(); }
+  if (id === "remove") { S.items = S.items.filter((e) => e.id !== S.sel); delete S.answers[S.sel]; S.sel = null; draw(); }
+});
+$("side").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const f = ev.target, t = readTime(f), amt = Math.round(+f.amt.value);
+  const errEl = f.querySelector(".err");
+  if (t === null) { errEl.textContent = "Enter a time."; return; }
+  if (!(amt > 0)) { errEl.textContent = "Enter an amount above zero."; return; }
+  if (f.id === "edit") {
+    const e = item(S.sel), lag = e.arr - e.t;
+    Object.assign(e, { t, arr: Math.max(t + Math.max(lag, 60e3), t), city: f.city.value, cat: f.cat.value, amt, truth: f.truth.value });
+  } else {
+    const merchant = f.merchant.value.trim();
+    if (!merchant) { errEl.textContent = "Enter a merchant."; return; }
+    S.n += 1; const id = "N" + S.n;
+    S.items.push({ id, src: f.src.value, t, arr: Math.max(t + 60e3, S.now), merchant, city: f.city.value, cat: f.cat.value, amt, truth: f.truth.value, note: "Added by you" });
+    S.sel = id; if (S.now < t + 60e3) S.now = Math.min(WEEK_END, t + 60e3);
+  }
+  draw();
+});
+$("side").addEventListener("input", (ev) => { const e = ev.target.closest("form")?.querySelector(".err"); if (e) e.textContent = ""; });
+
+$("logic").innerHTML = [
+  "Date-based baseline (my model of Expense Assistant By Trip, not SAP’s code): an expense joins any trip whose dates include its date. If several fit, the trip created first wins; that tie-break is my assumption. A receipt merges with a card charge of the same amount, merchant and city.",
+  "Baseline submission: nothing says a charge is still coming, so the traveler submits on getting home, 19 Dec 10:00. Anything that arrives later needs a second report. This is an assumption, and it favours the proposed approach.",
+  "The current Automation Agent is not modelled; comparing against it needs internal evaluation.",
+  "Proposed: one stay per hotel booking, inferred from the bookings and their times. You submit a trip yourself when it says Ready; anything arriving after that is late for it too.",
+  `Relevance score per stay = ${W.date} × date fit + ${W.city} × city fit + ${W.cat} × category fit. Weights and thresholds are set by hand; the score is not a calibrated probability.`,
+  "Link when the score is at or above the link line and leads the other stay by 0.2; ask between the two lines; below the ask line it stays in Available Expenses. Non-travel categories are always asked about.",
+  "A hotel charge links to its booking only if the city and dates match. A hotel receipt is held on the trip until its card charge arrives, then merged only if amount, merchant and timing match, so tax details stay with the right expense.",
+  "Wait: after checkout it waits 72 hours for an expected hotel charge before asking. “Paid another way” keeps the trip open until the hotel receipt is added. If the card and its receipt disagree on the city, it asks.",
+  "Amounts are never changed. The logic only decides where each expense goes, and when."
+].map((x) => `<li>${esc(x)}</li>`).join("");
+
+draw();
+}
+</script>
+</body>
+</html>
