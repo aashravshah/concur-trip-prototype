@@ -23,7 +23,7 @@ button,select,input{font:inherit;color:inherit}
 button{font-weight:600;font-size:15px;min-height:44px;border-radius:10px;border:2px solid var(--line);background:var(--card);padding:0 14px;cursor:pointer}
 button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 .chip{display:inline-block;font-size:12.5px;font-weight:600;border-radius:999px;padding:3px 9px;white-space:nowrap}
-.right{background:var(--okb);color:var(--ok)}.asked{background:var(--askb);color:var(--ask)}.wrong,.late{background:var(--badb);color:var(--bad)}.missed,.nyet{background:var(--missb);color:var(--miss)}
+.right{background:var(--okb);color:var(--ok)}.asked{background:var(--askb);color:var(--ask)}.wrong,.late{background:var(--badb);color:var(--bad)}.missed,.nyet{background:var(--missb);color:var(--miss)}.fixed{background:var(--soft);color:var(--accent)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -101,6 +101,16 @@ tr.cur td{background:var(--soft)}
 <section class="band" aria-label="Scoreboard">
 <div class="scroll"><table><thead><tr><th>Approach, at the time shown</th><th style="text-align:right">Right</th><th style="text-align:right">Asked</th><th style="text-align:right">Wrong</th><th style="text-align:right">Missed</th><th style="text-align:right">Late</th><th style="text-align:right">Reports</th></tr></thead><tbody id="score"></tbody></table></div>
 <p class="note">Counts are input records: each card charge and each receipt counts once, against the trip it really belongs to. Records that have not arrived yet are not counted.</p>
+<p class="note fixnote" id="fixnote" hidden></p>
+</section>
+<section class="band" style="padding-top:0" aria-label="Thresholds">
+<h2>Move the thresholds <span class="h2s">proposed approach: the scoreboard above updates as you drag</span></h2>
+<div class="th">
+<label>Link automatically at a relevance score of <output id="oA"></output><input type="range" id="thA" min="0.5" max="0.95" step="0.05"></label>
+<label>Ask the traveler from a relevance score of <output id="oB"></output><input type="range" id="thB" min="0.2" max="0.7" step="0.05"></label>
+</div>
+<div class="thres" id="thres" aria-live="polite"></div>
+<p class="note" id="thnote"></p>
 </section>
 
 <style>
@@ -169,16 +179,22 @@ summary{font-weight:600;cursor:pointer;min-height:32px}
 .th label{font-size:14px;color:var(--ink)}.th input{accent-color:var(--accent);min-height:28px}
 .th output{font-family:"Space Grotesk",sans-serif;font-weight:700}
 @media(max-width:600px){.th{grid-template-columns:minmax(0,1fr)}}
+.tbox{margin:10px 0;background:var(--soft);border-radius:12px;padding:10px 12px}.tbox p{margin:0 0 8px;font-size:14px}.tbox .opts{display:flex;flex-wrap:wrap;gap:6px}.tbox button[aria-pressed=true]{background:var(--accent);color:var(--on);border-color:var(--accent)}
+#edit .formh,#edit .flash{grid-column:1/-1}
+.formh{margin:12px 0 6px;font-size:13px;font-weight:600;color:var(--mute)}.flash{margin:6px 0;font-size:13.5px;font-weight:600;color:var(--accent)}
+.h2s{font-family:Inter,sans-serif;font-size:13.5px;font-weight:500;color:var(--mute);margin-left:8px}
+.thres{margin-top:10px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 16px}
+.thh{margin:0 0 8px;font-size:13px;font-weight:600;color:var(--mute)}
+.thn{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
+.thn div{background:var(--soft);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column}
+.thn b{font-family:"Space Grotesk",sans-serif;font-size:24px;line-height:1.1}
+.thn span{font-size:12.5px;color:var(--mute)}
+.thn .dl{font-size:12px;color:var(--accent);font-weight:600}
+@media(max-width:600px){.thn{grid-template-columns:repeat(3,minmax(0,1fr))}}
 details.logic{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 16px;margin-top:14px}
 details.logic ul{margin:8px 0 0;padding-left:20px}
 </style>
 <section class="band" style="padding-top:0">
-<h2>Move the thresholds</h2>
-<div class="th">
-<label>Link automatically at a relevance score of <output id="oA"></output><input type="range" id="thA" min="0.5" max="0.95" step="0.05"></label>
-<label>Ask the traveler from a relevance score of <output id="oB"></output><input type="range" id="thB" min="0.2" max="0.7" step="0.05"></label>
-</div>
-<p class="note" id="thnote"></p>
 <details class="logic"><summary>The logic, in full</summary><ul id="logic"></ul></details>
 <p class="note">Built by Aashrav Shah for an interview teardown, December 2026. Synthetic data; no real expenses, people or SAP systems.</p>
 </section>
@@ -344,15 +360,18 @@ function tripContext(items, now, answers = {}, th = { auto: 0.75, ask: 0.45 }, s
   for (const [r, c] of Object.entries(merged)) { const base = out[c]; out[r] = { id: r, j: base.j, decision: "merged", mergedInto: c, why: `Matched to its card charge ${c}; the tax details stay with it.` }; base.withReceipt = r; }
   // answers
   for (const o of Object.values(out)) if (o.decision === "ask" && answers[o.id]) { o.decision = "answered"; o.j = answers[o.id]; o.why = "You answered: " + (o.j === "none" ? "not a trip expense." : o.j + " trip."); }
+  // traveler fixes: the traveler moves an expense the approach linked or left out; counted as fixed, never as right
+  for (const o of Object.values(out)) { const f = answers["fix-" + o.id]; if (f && ["linked", "left out", "held"].includes(o.decision)) { o.decision = "fixed"; o.was = o.j; o.j = f; o.why = "You moved it to " + (f === "none" ? "not a trip expense" : "the " + f + " trip") + ". Counted as fixed by you, not as right."; } }
   for (const [r, c] of Object.entries(merged)) out[r].j = out[c].j;
   // outcomes
   for (const e of vis) {
     const o = out[e.id];
     if (o.decision === "ask") o.outcome = "asked";
+    else if (o.decision === "fixed") o.outcome = "fixed";
     else if (o.j === "none") o.outcome = e.truth === "none" ? "right" : "missed";
     else o.outcome = o.j === e.truth ? "right" : "wrong";
   }
-  for (const e of vis) { const o = out[e.id]; const at = submitted[o.j]; if (at !== undefined && e.arr > at && o.outcome !== "asked") { o.outcome = "late"; o.late = true; o.why += " It arrived after you submitted this trip, so it needs a second report."; } }
+  for (const e of vis) { const o = out[e.id]; const at = submitted[o.j]; if (at !== undefined && e.arr > at && o.outcome !== "asked" && o.outcome !== "fixed") { o.outcome = "late"; o.late = true; o.why += " It arrived after you submitted this trip, so it needs a second report."; } }
   for (const e of vis) { const o = out[e.id]; if (o.mergedInto) o.outcome = out[o.mergedInto].outcome; }
   // expected hotel charges: wait, then ask
   const waits = [], missing = [];
@@ -385,7 +404,7 @@ function tripContext(items, now, answers = {}, th = { auto: 0.75, ask: 0.45 }, s
 }
 
 function counts(res) {
-  const c = { right: 0, asked: 0, wrong: 0, missed: 0, late: 0 };
+  const c = { right: 0, asked: 0, wrong: 0, missed: 0, late: 0, fixed: 0 };
   for (const o of Object.values(res.out)) c[o.outcome]++;
   return c;
 }
@@ -394,7 +413,7 @@ function edgeStatus(items, res, kind, now) {
     const os = x.ids.map((id) => res.out[id]).filter(Boolean);
     let st = os.length ? "pass" : "not yet";
     if (os.some((o) => o.outcome === "asked")) st = "ask";
-    if (os.some((o) => ["wrong", "missed", "late"].includes(o.outcome))) st = "fail";
+    if (os.some((o) => ["wrong", "missed", "late", "fixed"].includes(o.outcome))) st = "fail";
     if (kind === "tc" && x.bookings) {
       if (res.waits.some((w) => x.bookings.includes(w.booking)) && (st === "pass" || st === "not yet")) st = "waiting";
       if (res.missing.some((m) => x.bookings.includes(m.booking) && !m.answered) && st !== "fail") st = "ask";
@@ -416,7 +435,7 @@ const two = (n) => String(n).padStart(2, "0");
 const when = (t) => { const d = new Date(t); return `${d.getUTCDate()} Dec ${two(d.getUTCHours())}:${two(d.getUTCMinutes())}`; };
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const S = { items: clone(SEED), now: WEEK_END, mode: "bi", answers: {}, th: { auto: 0.75, ask: 0.45 }, sel: null, timer: null, n: 0, sub: {} };
-const OUT = { right: "Right trip", asked: "Asks you", wrong: "Wrong trip", missed: "Missed", late: "Late: 2nd report" };
+const OUT = { right: "Right trip", asked: "Asks you", wrong: "Wrong trip", missed: "Missed", late: "Late: 2nd report", fixed: "Fixed by you" };
 const nameJ = (j) => j === "none" ? "Not a trip expense" : j + " trip";
 
 $("books").innerHTML = BOOKINGS.map((b) => `<span><b>${b.id}</b> booked ${esc(b.bookedOn)}: ${esc(b.what)}</span>`).join("");
@@ -463,6 +482,8 @@ function drawLanes(R) {
 
 function drawScore(R) {
   const rows = [["bi", "Illustrative date-based baseline (models By Trip)", R.bi], ["tc", "Proposed contextual reconciliation", R.tc]];
+  const fx = counts(R.tc).fixed;
+  $("fixnote").hidden = !fx; $("fixnote").textContent = fx ? `${fx} record${fx > 1 ? "s" : ""} fixed by you in the proposed approach: not counted as right, because the approach did not get ${fx > 1 ? "them" : "it"} right on its own.` : "";
   $("score").innerHTML = rows.map(([k, n, r]) => { const c = counts(r); return `<tr class="${S.mode === k ? "cur" : ""}"><td>${n}</td><td class="n" style="color:var(--ok)">${c.right}</td><td class="n" style="color:var(--ask)">${c.asked}</td><td class="n" style="color:var(--bad)">${c.wrong}</td><td class="n" style="color:var(--miss)">${c.missed}</td><td class="n" style="color:var(--bad)">${c.late}</td><td class="n">${r.reportCount}</td></tr>`; }).join("");
 }
 
@@ -480,8 +501,10 @@ function drawSide(R) {
   <dl><dt>Spent</dt><dd>${when(e.t)}, ${esc(e.city)}${e.drop ? " → " + esc(e.drop) : ""}</dd><dt>Arrives</dt><dd>${when(e.arr)}${arrived ? "" : " (not yet)"}</dd><dt>Type</dt><dd>${esc(e.src === "card" ? "Card charge" : "Receipt")}, ${esc(e.cat)}, ${inr(e.amt)}</dd><dt>Belongs to</dt><dd>${esc(nameJ(e.truth))}</dd></dl>
   ${!arrived ? `<p class="note">Not arrived at the time shown. Move the slider past ${when(e.arr)}.</p>` : `
   <div class="why"><b>Date-based baseline</b>${a ? `<span class="chip ${a.outcome}">${OUT[a.outcome]}</span> ${esc(a.why)}` : ""}</div>
-  <div class="why"><b>Proposed contextual reconciliation</b>${b ? `<span class="chip ${b.outcome}">${b.decision === "held" ? "Held for its charge" : OUT[b.outcome]}</span> ${esc(b.why)}` : ""}${sc}</div>`}
+  <div class="why"><b>Proposed contextual reconciliation</b>${b ? `<span class="chip ${b.outcome}">${b.decision === "held" ? "Held for its charge" : OUT[b.outcome]}</span> ${esc(b.why)}` : ""}${sc}</div>
+  ${travelerBox(e, b)}`}
   <form id="edit" novalidate>
+  <p class="formh top">Change the test data: what if this expense were different?</p>
   <label>Day<select name="day">${opt([13,14,15,16,17,18,19,20,21].map(String), String(d.getUTCDate()))}</select></label>
   <label>Time<input type="time" name="time" value="${two(d.getUTCHours())}:${two(d.getUTCMinutes())}"></label>
   <label>City on the data<select name="city">${opt(CITIES, e.city)}</select></label>
@@ -489,8 +512,17 @@ function drawSide(R) {
   <label>Amount (₹)<input type="number" name="amt" min="1" step="1" value="${e.amt}"></label>
   <label>Really belongs to<select name="truth">${["Mumbai","Pune","none"].map((x) => `<option value="${x}" ${x === e.truth ? "selected" : ""}>${nameJ(x)}</option>`).join("")}</select></label>
   <p class="err" id="editErr"></p>
-  <div class="btns"><button class="primary" type="submit">Apply change</button>${isSeed ? `<button type="button" id="restore">Restore original</button>` : `<button type="button" id="remove">Remove</button>`}<button type="button" id="close">Close</button></div>
+  ${S.flash ? `<p class="flash">${esc(S.flash)}</p>` : ""}
+  <div class="btns"><button class="primary" type="submit">Apply to the test data</button>${isSeed ? `<button type="button" id="restore">Restore original</button>` : `<button type="button" id="remove">Remove</button>`}<button type="button" id="close">Close</button></div>
   </form>${addForm()}`;
+}
+function travelerBox(e, b) {
+  if (!b || b.decision === "merged") return "";
+  const btn = (attr, v, l, on) => `<button type="button" ${attr}="${esc(e.id)}" data-v="${v}" aria-pressed="${on}">${l}</button>`;
+  const opts = (attr, cur) => btn(attr, "Mumbai", "Mumbai trip", cur === "Mumbai") + btn(attr, "Pune", "Pune trip", cur === "Pune") + btn(attr, "none", "Not a trip", cur === "none");
+  if (b.decision === "ask" || b.decision === "answered") return `<div class="tbox"><p><b>Answer as the traveler</b> (proposed approach). It applies at once.</p><div class="opts">${opts("data-q", S.answers[e.id])}</div></div>`;
+  const wrong = b.outcome === "wrong" || b.outcome === "missed";
+  return `<div class="tbox"><p><b>${b.decision === "fixed" ? "You moved it" : wrong ? "Fix it as the traveler" : "Move it as the traveler"}</b> (proposed approach). ${b.decision === "fixed" ? "Press the same trip again to undo." : "It applies at once and counts as fixed by you, not as right."}</p><div class="opts">${opts("data-fix", S.answers["fix-" + e.id])}</div></div>`;
 }
 function addForm() {
   return `<details class="add"><summary>Add an expense or receipt</summary><form id="add" novalidate>
@@ -529,7 +561,16 @@ function drawEdges(R) {
 function drawTh(R) {
   $("oA").textContent = S.th.auto.toFixed(2); $("oB").textContent = S.th.ask.toFixed(2);
   const c = counts(R.tc);
-  $("thnote").textContent = `Proposed approach now: ${c.right} right, ${c.asked} asked, ${c.wrong} wrong, ${c.missed} missed. Lower the link line and it asks less but gets more wrong; raise it and it asks more.`;
+  const d = counts(tripContext(S.items, S.now, S.answers, { auto: 0.75, ask: 0.45 }, S.sub));
+  const isDefault = Math.abs(S.th.auto - 0.75) < 1e-9 && Math.abs(S.th.ask - 0.45) < 1e-9;
+  const keys = [["right", "Right", "ok"], ["asked", "Asked", "ask"], ["wrong", "Wrong", "bad"], ["missed", "Missed", "miss"], ["late", "Late", "bad"]];
+  const delta = (k) => { const x = c[k] - d[k]; return x ? `<span class="dl">${x > 0 ? "+" : "−"}${Math.abs(x)} vs default</span>` : ""; };
+  const asks = Object.values(R.tc.out || {}).filter((o) => o.decision === "ask" || o.decision === "answered").map((o) => o.id);
+  const list = asks.length ? "Asks about: " + asks.map((id) => { const e = item(id); return `<b>${esc(id)}</b> ${esc(e.note || e.merchant)}`; }).join(" · ") : "Asks about nothing at this point in the week.";
+  const ch = keys.map(([k, l]) => [l, c[k] - d[k]]).filter(([, x]) => x).map(([l, x]) => `${l} <b>${x > 0 ? "+" : "−"}${Math.abs(x)}</b>`);
+  const vs = isDefault ? "These are the default thresholds." : ch.length ? "Against the default: " + ch.join(" · ") + "." : "Same result as the default thresholds.";
+  $("thres").innerHTML = `<p class="thh">${vs}</p><p class="note" style="margin:0">${list}</p>`;
+  $("thnote").textContent = "Raise the link line and it asks more; lower it and it links more on its own. A near tie between two trips is never linked on its own, and no threshold fixes wrong card data. The date-based baseline has no thresholds.";
 }
 
 function draw() {
@@ -571,6 +612,9 @@ $("thB").addEventListener("input", (ev) => { S.th.ask = Math.min(+ev.target.valu
 $("lanes").addEventListener("click", (ev) => { const sbt = ev.target.closest("[data-submit]"); if (sbt) { S.sub[sbt.dataset.submit] = S.now; draw(); return; } const b = ev.target.closest("[data-id]"); if (!b) return; S.sel = b.dataset.id; draw(); if (innerWidth <= 900) $("side").scrollIntoView({ behavior: "smooth", block: "start" }); });
 $("qs").addEventListener("click", (ev) => { const b = ev.target.closest("[data-q]"); if (!b) return; const k = b.dataset.q; if (S.answers[k] === b.dataset.v) delete S.answers[k]; else S.answers[k] = b.dataset.v; draw(); });
 $("side").addEventListener("click", (ev) => {
+  const q = ev.target.closest("[data-q]"), fx = ev.target.closest("[data-fix]");
+  if (q) { const k = q.dataset.q; if (S.answers[k] === q.dataset.v) delete S.answers[k]; else S.answers[k] = q.dataset.v; S.mode = "tc"; draw(); return; }
+  if (fx) { const k = "fix-" + fx.dataset.fix; if (S.answers[k] === fx.dataset.v) delete S.answers[k]; else S.answers[k] = fx.dataset.v; S.mode = "tc"; draw(); return; }
   const id = ev.target.id;
   if (id === "close") { S.sel = null; draw(); }
   if (id === "restore") { const i = S.items.findIndex((e) => e.id === S.sel); S.items[i] = clone(SEED.find((e) => e.id === S.sel)); draw(); }
@@ -584,6 +628,8 @@ $("side").addEventListener("submit", (ev) => {
   if (!(amt > 0)) { errEl.textContent = "Enter an amount above zero."; return; }
   if (f.id === "edit") {
     const e = item(S.sel), lag = e.arr - e.t;
+    const R0 = compute(), before = [R0.bi.out[e.id]?.outcome, R0.tc.out[e.id]?.outcome].join("|");
+    S.flashCheck = { id: e.id, before };
     Object.assign(e, { t, arr: Math.max(t + Math.max(lag, 60e3), t), city: f.city.value, cat: f.cat.value, amt, truth: f.truth.value });
   } else {
     const merchant = f.merchant.value.trim();
@@ -592,7 +638,8 @@ $("side").addEventListener("submit", (ev) => {
     S.items.push({ id, src: f.src.value, t, arr: Math.max(t + 60e3, S.now), merchant, city: f.city.value, cat: f.cat.value, amt, truth: f.truth.value, note: "Added by you" });
     S.sel = id; if (S.now < t + 60e3) S.now = Math.min(WEEK_END, t + 60e3);
   }
-  draw();
+  if (S.flashCheck) { const R1 = compute(), fc = S.flashCheck, after = [R1.bi.out[fc.id]?.outcome, R1.tc.out[fc.id]?.outcome].join("|"); S.flash = after === fc.before ? "Applied, but neither approach changes its decision for this expense, so the scoreboard stays the same (the reasons are above). Day, time and amount rarely change a decision; try the category or the city on the data." : "Applied. The scoreboard and reports have been updated."; S.flashCheck = null; }
+  draw(); S.flash = "";
 });
 $("side").addEventListener("input", (ev) => { const e = ev.target.closest("form")?.querySelector(".err"); if (e) e.textContent = ""; });
 
